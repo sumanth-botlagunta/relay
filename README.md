@@ -29,9 +29,10 @@ Relay lives in your **menu bar**, with no Dock icon. Open it again from Applicat
 
 - **Keep work and personal browsing separate.** Pick your Work or Personal Chrome profile, or open a link in Chrome Incognito.
 - **Remember familiar sites.** Always open a work site in your work browser, and leave other links up to you.
-- **Choose with your keyboard.** Press a browser’s number, or use the arrow keys and Return.
+- **Customize the picker in 1.4.0.** In Settings → Browsers, switch between List and Compact, pin favorites, and test the result.
+- **Choose with your keyboard.** Type to filter, or press a number with no filter. Use the arrow keys and Return.
 - **Remove common tracking tags.** See the cleaned link before opening it, with the option to keep the original address.
-- **Handle several links at once.** Work through waiting links, skip one, or dismiss them all with Escape.
+- **Handle several links at once.** Work through waiting links, skip one, or dismiss them all with Escape. If a filter is active, Escape clears it first.
 - **Change your mind.** Hold Option while clicking to choose a browser even for a saved rule, or pause Relay from its menu.
 - **Move an open tab.** Press Control–Option–B to send the current tab to another browser. If Relay cannot read the tab, it can use a link you copied.
 
@@ -45,7 +46,7 @@ Relay lives in your **menu bar**, with no Dock icon. Open it again from Applicat
 
 | Automate familiar sites | Handle several links |
 | --- | --- |
-| <img src="docs/images/rules.png" alt="Relay routing rules sending github.com to a sample Work Chrome profile, example.com to Safari, and example.org to Incognito" width="520"> | <img src="docs/images/link-queue.png" alt="Relay picker with three queued links, a waiting count, and Skip and dismiss-all controls" width="300"> |
+| <img src="docs/images/rules-1.4.png" alt="Relay routing rules with priorities, browser icons, and a link preview" width="520"> | <img src="docs/images/link-queue.png" alt="Relay picker with three queued links, a waiting count, and Skip and dismiss-all controls" width="300"> |
 
 Images show the actual app with sample links and profile names. Your available browsers and profiles will depend on your Mac.
 

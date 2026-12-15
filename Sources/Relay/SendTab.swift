@@ -9,11 +9,16 @@ import RelayCore
 enum SendTab {
     static func trigger() {
         let model = AppModel.shared
-        if model.registry.browsers.isEmpty { model.registry.refresh() }
+        let frontID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        Task {
+            if model.registry.browsers.isEmpty { await model.registry.refresh().value }
+            capture(frontID: frontID, model: model)
+        }
+    }
 
+    private static func capture(frontID: String?, model: AppModel) {
         var url: URL?
         var context: String?
-        let frontID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         if let frontID {
             url = TabGrabber.currentTabURL(
                 browserID: frontID,

@@ -19,6 +19,11 @@ Use synthetic links and a disposable browser profile. Record the app version, ma
 
 - Fresh install: launch, find Settings, register HTTP/HTTPS, and test the picker.
 - Normal links: click and keyboard selection, Escape, Copy Link, original/cleaned toggle.
+- Layout and favorites: start with legacy settings, switch to Compact, pin a browser and a named profile, hide and restore a pinned browser, and restart. Verify number shortcuts in both layouts, overflow navigation and warning visibility.
+- Editor: try an invalid domain, cancel an edit, reorder overlapping rules with the priority arrows, verify the winning rule number and confirm deletion.
+- Picker filter: type part of a browser or profile name, including a space and digit. Check no-match Return, Backspace, Escape to clear, numbered shortcuts after clearing, and a fresh selection for the next queued link.
+- Link details: confirm a destination change clears the remember checkbox. Warnings must remain visible for both variants.
+- Profile editing: rename a manual profile with Return. Check that the picker updates and the saved directory stays the same.
 - Multiple links: successful open leaves the next picker; Skip skips one; Escape dismisses the group.
 - Routing: exact domain, subdomain, source app, first-match order, remember choice, temporary default, Pause, held override.
 - Failure recovery: removed browser, missing profile, failed launch, canceled prompt, save failure.

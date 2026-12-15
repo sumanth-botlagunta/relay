@@ -25,7 +25,6 @@ enum LinkHandler {
             return nil
         }
         let model = AppModel.shared
-        model.registry.refresh()
         let url = model.settings.cleanURLs ? URLCleaner.clean(rawURL) : rawURL
         // Analyze both addresses: choosing the original must not hide its warning.
         let warnings = warnings(original: rawURL, cleaned: url, enabled: model.settings.securityWarnings)
@@ -57,6 +56,7 @@ enum LinkHandler {
     static func warnings(original: URL, cleaned: URL, enabled: Bool) -> [SecurityWarning] {
         guard enabled else { return [] }
         var result = SecurityAnalyzer.analyze(cleaned)
+        guard original != cleaned else { return result }
         for warning in SecurityAnalyzer.analyze(original) where !result.contains(warning) { result.append(warning) }
         return result
     }

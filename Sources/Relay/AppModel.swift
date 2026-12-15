@@ -18,6 +18,7 @@ final class AppModel: ObservableObject {
 
     @Published var settings: Settings {
         didSet {
+            registry.manualProfiles = settings.manualChromeProfiles
             store.replace(settings)
             persistenceError = store.lastError
         }
@@ -30,6 +31,7 @@ final class AppModel: ObservableObject {
         store = SettingsStore(directory: SettingsStore.defaultDirectory())
         settings = store.settings
         persistenceError = store.lastError
+        registry.manualProfiles = settings.manualChromeProfiles
         registry.refresh()
         registryObservation = registry.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
     }

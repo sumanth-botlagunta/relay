@@ -19,6 +19,15 @@ func securityAnalyzerTests() {
         t.expect(!SecurityAnalyzer.analyze(URL(string: "http://[2001:db8::1]/x")!).isEmpty)
     }
 
+    t.run("flagsAlternateNumericHostsAndTrailingRootDots") {
+        for host in ["192.0.2.1.", "192.513", "3221225985", "0xc0000201", "0300.0.2.1", "BIT.LY."] {
+            t.expect(!SecurityAnalyzer.analyze(URL(string: "https://\(host)/")!).isEmpty, host)
+        }
+        for host in ["192.0.2.1.example", "bit.ly.example", "example.org.", "dead.beef"] {
+            t.expect(SecurityAnalyzer.analyze(URL(string: "https://\(host)/")!).isEmpty, host)
+        }
+    }
+
     t.run("flagsKnownShorteners") {
         t.expect(!SecurityAnalyzer.analyze(URL(string: "https://bit.ly/abc")!).isEmpty)
     }
