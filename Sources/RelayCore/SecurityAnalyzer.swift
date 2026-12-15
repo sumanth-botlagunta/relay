@@ -12,7 +12,9 @@ public enum SecurityAnalyzer {
     ]
 
     public static func analyze(_ url: URL) -> [SecurityWarning] {
-        guard let host = url.host?.lowercased() else { return [] }
+        guard var host = url.host?.lowercased() else { return [] }
+        // A final DNS root dot doesn't change the destination.
+        if host.hasSuffix(".") { host.removeLast() }
         var warnings: [SecurityWarning] = []
 
         if url.user != nil || url.password != nil {
@@ -36,7 +38,8 @@ public enum SecurityAnalyzer {
         var v4 = in_addr()
         var v6 = in6_addr()
         return bare.withCString { cs in
-            inet_pton(AF_INET, cs, &v4) == 1 || inet_pton(AF_INET6, cs, &v6) == 1
+            // Browsers also interpret shortened, integer, octal and hex IPv4 hosts.
+            inet_aton(cs, &v4) == 1 || inet_pton(AF_INET6, cs, &v6) == 1
         }
     }
 }

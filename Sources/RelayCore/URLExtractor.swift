@@ -28,7 +28,10 @@ public enum URLExtractor {
     public static func isWebURL(_ url: URL) -> Bool {
         guard let scheme = url.scheme?.lowercased(),
               let host = url.host, !host.isEmpty,
-              host.rangeOfCharacter(from: .whitespacesAndNewlines) == nil
+              host.rangeOfCharacter(from: .whitespacesAndNewlines) == nil,
+              host.rangeOfCharacter(from: .controlCharacters) == nil,
+              !host.contains(where: { "%/\\?#@<>^|".contains($0) }),
+              url.port.map({ (0...65535).contains($0) }) ?? true
         else { return false }
         return scheme == "http" || scheme == "https"
     }

@@ -1,8 +1,14 @@
 # Relay interface gallery
 
-Explore the browser picker and settings before installing. These lossless PNG images are rendered from Relay 1.3.0’s actual SwiftUI/AppKit views at **3× resolution**, using isolated sample settings. They show illustrative configurations; they are not captures of someone’s browsing data. Select any image to view its full resolution.
+Explore the browser picker and settings before installing. The compact picker and numbered rules show Relay 1.4.0. Other images show 1.3.0. All use isolated sample settings. They show illustrative configurations; they are not captures of someone’s browsing data. Select any image to view its full resolution.
 
 [Download Relay](https://github.com/sumanth-botlagunta/relay/releases/latest) · [Installation guide](INSTALL.md) · [Back to README](../README.md)
+
+## Compact picker
+
+In **Settings → Browsers**, choose Compact and pin favorite browsers or Chrome destinations. Pins appear first in either layout. Type to filter or use Left and Right to select a tile.
+
+<img src="images/compact-picker.png" alt="Horizontal Relay picker with Chrome and a sample Work profile pinned before Safari" width="494">
 
 ## Choose a browser or profile
 
@@ -30,9 +36,9 @@ Local heuristics can flag a raw IP address before opening it. This example uses 
 
 ## Route familiar sites automatically
 
-Send a site to a browser, Chrome profile, or Incognito window. Rules run in order; the first match wins. The Test a link area previews behavior without opening a browser.
+Send a site to a browser, Chrome profile, or Incognito window. Use the arrows to set priorities. Test a link shows the first matching rule and destination without opening a browser.
 
-<img src="images/rules.png" alt="Relay rule editor with sample exact-domain routes to a Work Chrome profile, Safari, and Incognito, plus a link-testing field" width="760">
+<img src="images/rules-1.4.png" alt="Numbered rules for a Work profile, Safari, and Incognito with priority controls and a link test field" width="760">
 
 ## Choose which browsers appear
 

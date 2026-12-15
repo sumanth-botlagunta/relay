@@ -38,7 +38,7 @@ Both files must be present for both checks to pass. If you downloaded only one f
 
 Quit Relay from its menu before replacing `/Applications/Relay.app` with the new download. Open the new app. Your JSON preferences remain in place. Check the version under **Setup & Help**. Keep a copy of the previous app as a ZIP if you need to roll back; avoid leaving multiple unzipped Relay apps installed.
 
-**Upgrading from a private build to 1.3.0:** the public app uses a neutral bundle identifier. Select **Make Default** again and check **Launch at login**. macOS may ask for Automation permission again when Send Tab is used. The preferences directory has not changed. Do not run both builds together.
+**Upgrading from a private build:** the public app uses a neutral bundle identifier. Select **Make Default** again and check **Launch at login**. macOS may ask for Automation permission again when Send Tab is used. The preferences directory has not changed. Do not run both builds together.
 
 ## Common issues
 
@@ -52,6 +52,14 @@ Quit Relay from its menu before replacing `/Applications/Relay.app` with the new
 | A shortcut does nothing | Choose another Send Tab shortcut in General, or turn it off. Another app may own the shortcut. |
 | Login launch does not work | Check System Settings → General → Login Items & Extensions. |
 | Preferences cannot be saved | Read the error in Settings. Preserve the recovery file; do not share its private contents publicly. |
+
+## Chrome profiles when automatic discovery is blocked
+
+1. In the Chrome profile you want to use, open `chrome://version` and copy **Profile Path**.
+2. Open **Relay Settings → Browsers → Manage Profiles**. Paste the path, give it a label, and select **Add**. Repeat for additional profiles.
+3. Enable **Show Chrome Incognito and named profiles** and keep Chrome visible in the browser list. Check your selection with a harmless link before saving a rule.
+
+Relay supports the standard Google Chrome data location and folder names such as `Default` or `Profile 1`. Only the final folder name and label are stored for manual entries. When macOS denies access, Relay cannot confirm a folder still exists. An incorrect folder can cause Chrome to create a new profile. Remove obsolete entries in Manage Profiles. Automatic discovery takes precedence when access returns.
 
 ## Uninstall
 

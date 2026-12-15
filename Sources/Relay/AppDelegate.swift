@@ -54,8 +54,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func application(_ application: NSApplication, open urls: [URL]) {
         // Must read the Apple Event synchronously, before any await.
+        // An unrelated frontmost app must never trigger a source-specific rule.
         let source = Self.appleEventSourceBundleID()
-            ?? NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         // Capture modifiers at delivery, before the asynchronous task runs.
         let modifier = AppModel.shared.settings.pickerModifier
         let flags = NSEvent.modifierFlags
@@ -73,7 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
               let pidDesc = addr.coerce(toDescriptorType: typeKernelProcessID),
               pidDesc.data.count == MemoryLayout<pid_t>.size
         else { return nil }
-        let pid = pidDesc.data.withUnsafeBytes { $0.load(as: pid_t.self) }
+        let pid = pidDesc.data.withUnsafeBytes { $0.loadUnaligned(as: pid_t.self) }
         return NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
     }
 }

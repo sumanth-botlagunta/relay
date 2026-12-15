@@ -8,6 +8,8 @@ final class PickerPanel: NSPanel {
     private let onChoice: (PickerChoice) -> Void
     private var finished = false
     private var observation: AnyCancellable?
+    private var launchingBrowser: String?
+    private var recoveryDeadline = ContinuousClock.now
 
     @MainActor
     init(vm: PickerViewModel, onChoice: @escaping (PickerChoice) -> Void) {
@@ -37,7 +39,9 @@ final class PickerPanel: NSPanel {
     override var canBecomeKey: Bool { true }
 
     @MainActor
-    func present() {
+    func present(afterLaunching browserID: String?) {
+        launchingBrowser = browserID
+        recoveryDeadline = .now + .seconds(3)
         let mouse = NSEvent.mouseLocation
         setFrameOrigin(NSPoint(x: mouse.x - frame.width / 2, y: mouse.y - frame.height - 12))
         clampToScreen()
@@ -45,7 +49,7 @@ final class PickerPanel: NSPanel {
     }
 
     private func resizeToFit() {
-        guard !finished else { return }
+        guard !finished, frame.size != NSSize(width: vm.width, height: vm.height) else { return }
         let top = frame.maxY
         setContentSize(NSSize(width: vm.width, height: vm.height))
         contentView?.setFrameSize(NSSize(width: vm.width, height: vm.height))
@@ -73,18 +77,24 @@ final class PickerPanel: NSPanel {
 
     override func keyDown(with event: NSEvent) {
         switch event.keyCode {
-        case 53: finish(.cancel)
+        case 53:
+            if vm.filter.isEmpty { finish(.cancel) } else { vm.filter = "" }
+        case 51 where !vm.filter.isEmpty:
+            vm.filter.removeLast()
         case 36, 76:
             if vm.entries.indices.contains(vm.selection) { finish(.open(vm.entries[vm.selection])) }
         case 123, 126:
-            if !vm.entries.isEmpty { vm.selection = (vm.selection + vm.entries.count - 1) % vm.entries.count }
+            vm.moveSelection(by: -1)
         case 124, 125:
-            if !vm.entries.isEmpty { vm.selection = (vm.selection + 1) % vm.entries.count }
+            vm.moveSelection(by: 1)
         default:
             let modifiers = event.modifierFlags.intersection([.command, .control, .option])
-            if modifiers.isEmpty, let char = event.charactersIgnoringModifiers?.first,
+            if modifiers.isEmpty, vm.filter.isEmpty, let char = event.charactersIgnoringModifiers?.first,
                let n = char.wholeNumberValue, (1...9).contains(n), n <= vm.entries.count {
                 finish(.open(vm.entries[n - 1]))
+            } else if modifiers.isEmpty, vm.hasDestinations, let text = event.characters,
+                      let char = text.first, char.isLetter || (!vm.filter.isEmpty && (char.isNumber || " .-_".contains(char))) {
+                vm.filter += text
             } else { super.keyDown(with: event) }
         }
     }
@@ -99,6 +109,23 @@ final class PickerPanel: NSPanel {
 
     override func resignKey() {
         super.resignKey()
+        // Chrome can activate after /usr/bin/open has already returned, even
+        // with -g. Keep the next link reserved until AppKit updates focus.
+        guard !finished else { return }
+        if let browserID = launchingBrowser, ContinuousClock.now < recoveryDeadline {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+                guard let self, !self.finished, !self.isKeyWindow else { return }
+                // Launch Services can briefly return focus to Settings or the
+                // source app. Leave the panel clickable in that case, without
+                // activating Relay or silently dropping the rest of the queue.
+                let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+                if front == browserID || front == Bundle.main.bundleIdentifier {
+                    self.launchingBrowser = nil
+                    self.makeKeyAndOrderFront(nil)
+                }
+            }
+            return
+        }
         finish(.deactivate)
     }
 }
@@ -109,6 +136,7 @@ final class PickerController {
     private var panel: PickerPanel?
     private var viewModel: PickerViewModel?
     private var lastOpenedBrowserID: String?
+    private var pendingActivation: String?
     private struct Request {
         let rawURL: URL
         let sourceAppID: String?
@@ -133,6 +161,14 @@ final class PickerController {
             }
             return
         }
+        Task {
+            await AppModel.shared.registry.refresh().value
+            guard queue.active?.id == item.id else { return }
+            present(item)
+        }
+    }
+
+    private func present(_ item: SerialLinkQueue<Request>.Item) {
         let request = item.value
         guard let link = LinkHandler.prepare(rawURL: request.rawURL, sourceAppID: request.sourceAppID,
             forcePicker: request.forcePicker, context: request.context) else {
@@ -142,13 +178,14 @@ final class PickerController {
         let model = AppModel.shared
         if let target = link.target {
             BrowserLauncher.open(url: link.url, target: target, registry: model.registry, activate: false) { success in
-                if success { self.lastOpenedBrowserID = target.bundleID }
+                if success { self.recordLaunch(target.bundleID) }
                 self.complete(item.id)
             }
             return
         }
         let vm = PickerViewModel(entries: PickerEntry.build(model: model), url: link.url,
-            originalURL: link.originalURL, warnings: link.warnings, context: link.context)
+            originalURL: link.originalURL, warnings: link.warnings, context: link.context,
+            compact: model.settings.compactPicker, pins: model.settings.pinnedIDs)
         vm.pendingCount = queue.pendingCount
         viewModel = vm
         let newPanel = PickerPanel(vm: vm) { choice in
@@ -159,7 +196,7 @@ final class PickerController {
                 let url = vm.url
                 let remember = vm.rememberDomain
                 BrowserLauncher.open(url: url, target: entry.target, registry: model.registry, activate: false) { success in
-                    if success { self.lastOpenedBrowserID = entry.target.bundleID }
+                    if success { self.recordLaunch(entry.target.bundleID) }
                     if success, remember, let host = url.host {
                         model.settings.remember(entry.target.rule(for: host))
                     }
@@ -188,7 +225,13 @@ final class PickerController {
             }
         }
         panel = newPanel
-        newPanel.present()
+        newPanel.present(afterLaunching: pendingActivation)
+        pendingActivation = nil
+    }
+
+    private func recordLaunch(_ browserID: String) {
+        lastOpenedBrowserID = browserID
+        pendingActivation = queue.pendingCount > 0 ? browserID : nil
     }
 
     private func complete(_ id: UUID) {

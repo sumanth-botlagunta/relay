@@ -89,28 +89,48 @@ struct GeneralTab: View {
     }
 }
 
+private struct TestPickerButton: View {
+    var body: some View {
+        Button("Test Picker", systemImage: "arrow.triangle.branch") {
+            LinkHandler.handle(rawURL: URL(string: "https://example.com/?utm_source=relay-test")!,
+                sourceAppID: nil, forcePicker: true, context: "Test link · Choose a browser to open example.com.")
+        }
+    }
+}
+
 struct BrowsersTab: View {
+    @State private var managingProfiles = false
     @ObservedObject var model: AppModel
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Picker entries").font(.headline)
+                Picker("Picker layout", selection: $model.settings.compactPicker) {
+                    Label("List", systemImage: "list.bullet").tag(false)
+                    Label("Compact", systemImage: "rectangle.split.3x1").tag(true)
+                }.pickerStyle(.segmented).frame(maxWidth: 310)
                 Spacer()
-                Button("Refresh Browsers & Profiles") { model.registry.refresh() }
+                TestPickerButton()
+                Button("Refresh", systemImage: "arrow.clockwise") { model.registry.refresh() }
+                    .help("Refresh browsers and Chrome profiles")
             }
-            Text("Uncheck to hide. Drag to reorder. Apps that handle web links can appear here too.")
+            Text("Drag to set browser order. Pinned choices appear first in the picker. Uncheck to hide.")
                 .font(.caption).foregroundStyle(.secondary)
             List {
                 ForEach(orderedBrowsers) { browser in
-                    HStack {
+                    HStack(spacing: 10) {
+                        Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary).accessibilityHidden(true)
                         Image(nsImage: model.registry.icon(for: browser)).resizable().frame(width: 24, height: 24)
                         VStack(alignment: .leading) {
-                            Text(browser.name)
+                            Text(browser.name).fontWeight(.medium)
+                            if browser.bundleID == model.primaryBrowser?.bundleID {
+                                Text("Primary browser").font(.caption).foregroundStyle(.secondary)
+                            }
                             if !BrowserRegistry.isRecognizedBrowser(browser.bundleID) {
                                 Text("Other web-link handler").font(.caption).foregroundStyle(.secondary)
                             }
                         }
                         Spacer()
+                        pinButton(id: browser.bundleID, name: browser.name)
                         Toggle("Show \(browser.name)", isOn: visibleBinding(browser)).labelsHidden()
                     }.padding(.vertical, 4)
                 }
@@ -120,13 +140,73 @@ struct BrowsersTab: View {
                     model.settings.browserOrder = ids
                 }
             }
-            if orderedBrowsers.allSatisfy({ model.settings.hiddenBrowserIDs.contains($0.bundleID) }) {
+            .listStyle(.inset).frame(minHeight: 104, maxHeight: 210)
+            .clipShape(RoundedRectangle(cornerRadius: 9))
+            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(.separator, lineWidth: 0.5))
+            if !orderedBrowsers.isEmpty && orderedBrowsers.allSatisfy({ model.settings.hiddenBrowserIDs.contains($0.bundleID) }) {
                 Label("All entries are hidden. The picker will let you copy the link or open Settings.", systemImage: "info.circle")
                     .font(.callout)
             }
-            Toggle("Show Chrome Incognito and named profiles", isOn: $model.settings.chromeExtras)
-        }.padding(16)
+            HStack {
+                Text("Chrome profiles").font(.headline)
+                Spacer()
+                if model.registry.profileAccessDenied || !model.settings.manualChromeProfiles.isEmpty {
+                    Button("Manage Profiles…") { managingProfiles = true }
+                }
+            }
+            HStack {
+                Toggle("Show Incognito and named profiles in the picker", isOn: $model.settings.chromeExtras)
+                Spacer()
+                if model.registry.browser(withID: BrowserRegistry.chromeBundleID) != nil {
+                    Text("Incognito").font(.caption).foregroundStyle(.secondary)
+                    pinButton(id: PickerEntry.incognitoID, name: "Incognito")
+                }
+            }
+            if model.settings.hiddenBrowserIDs.contains(BrowserRegistry.chromeBundleID) {
+                Label("Show Google Chrome above to see its profiles in the picker.", systemImage: "info.circle")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if model.registry.profileAccessDenied {
+                Label(model.registry.chromeProfiles.isEmpty
+                      ? "Automatic discovery is blocked. Use Manage Profiles to add a profile."
+                      : "Using manually added profiles because automatic discovery is blocked.",
+                      systemImage: "info.circle").font(.caption).foregroundStyle(.secondary)
+            } else if !model.settings.manualChromeProfiles.isEmpty {
+                Text("Automatically discovered profiles take priority over manual entries.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if !model.registry.chromeProfiles.isEmpty {
+                ScrollView {
+                    LazyVStack(spacing: 8) {
+                        ForEach(model.registry.chromeProfiles, id: \.directory) { profile in
+                            HStack(spacing: 8) {
+                                Label(profile.name, systemImage: "person.crop.circle").lineLimit(1)
+                                Spacer()
+                                Text(profile.directory).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                pinButton(id: PickerEntry.profileID(profile.directory), name: profile.name)
+                            }
+                        }
+                    }.padding(10)
+                }
+                .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 9))
+            } else if !model.registry.profileAccessDenied {
+                Text("No named profiles found. Open Chrome, then refresh.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+        .sheet(isPresented: $managingProfiles) { ManualProfilesView(model: model) }
     }
+    private func pinButton(id: String, name: String) -> some View {
+        let pinned = model.settings.pinnedIDs.contains(id)
+        let label = (pinned ? "Unpin " : "Pin ") + name
+        return Button { model.settings.togglePin(id) } label: {
+            Image(systemName: pinned ? "pin.fill" : "pin")
+                .foregroundStyle(pinned ? Color.accentColor : Color.secondary)
+                .frame(width: 22, height: 22).contentShape(Rectangle())
+        }.buttonStyle(.borderless).help(label).accessibilityLabel(label)
+    }
+
     private var orderedBrowsers: [Browser] {
         let byID = Dictionary(uniqueKeysWithValues: model.registry.browsers.map { ($0.bundleID, $0) })
         return model.settings.orderedBrowserIDs(installed: model.registry.browsers.map(\.bundleID)).compactMap { byID[$0] }
@@ -155,9 +235,7 @@ private struct DiagnosticsTab: View {
                 }
                 HStack {
                     Button("Refresh Status") { refreshID = UUID(); model.registry.refresh() }
-                    Button("Test Picker") {
-                        LinkHandler.handle(rawURL: URL(string: "https://example.com/?utm_source=relay-test")!, sourceAppID: nil, forcePicker: true, context: "Test link — choose a browser or copy the cleaned URL.")
-                    }
+                    TestPickerButton()
                 }
             }.id(refreshID)
             Section("Send a tab") {
@@ -165,8 +243,9 @@ private struct DiagnosticsTab: View {
                 Text("If a tab cannot be read, the picker clearly identifies any clipboard link used instead.")
             }
             Section("Picker tips") {
-                Text("Arrow keys select a browser; Return opens it. Keys 1–9 open the numbered entry. Escape dismisses all waiting links, Skip moves past one, and Command-C copies the selected original or cleaned URL.")
-                Text("“Always use” saves an exact-domain rule for your browser or Chrome profile after a successful launch. Suspicious links still ask first.")
+                Text("Type a browser or profile name to filter. Use the arrow keys to select and Return to open. With no filter, 1–9 open the numbered destinations.")
+                Text("Escape clears a filter first, then dismisses all links. Skip moves to the next link. Command-C copies the selected address.")
+                Text("“Remember this choice” saves an exact-domain rule after a successful launch. Links with warnings still ask first.")
                 Text("Hold the modifier selected in General while clicking to override a rule, pause, or temporary default. Some source apps reserve modified clicks for their own actions.")
             }
         }.formStyle(.grouped)

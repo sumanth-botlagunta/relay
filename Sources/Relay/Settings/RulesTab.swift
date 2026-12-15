@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 import RelayCore
 
 extension Rule.Kind {
@@ -19,41 +18,56 @@ struct RulesTab: View {
     @State private var testURL = ""
     @State private var testSource = ""
 
+    @State private var editing: Rule?
+    @State private var deleting: Rule?
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Routing rules").font(.headline)
+                Text("Routing rules").font(.title3.bold())
                 Spacer()
-                Button { model.settings.rules.append(Rule(kind: .domainExact, pattern: "", browserID: model.primaryBrowser?.bundleID ?? BrowserRegistry.safariBundleID)) }
-                label: { Label("Add Rule", systemImage: "plus") }
+                Button("Add Rule", systemImage: "plus") {
+                    editing = Rule(kind: .domainExact, pattern: "",
+                                   browserID: model.primaryBrowser?.bundleID ?? BrowserRegistry.safariBundleID)
+                }.buttonStyle(.borderedProminent)
             }
-            Text("First matching rule wins. Drag to reorder. Warnings and the picker override always ask first.")
-                .font(.caption).foregroundStyle(.secondary)
+            Text("First match wins. Use the arrows to change priority. Links with warnings still ask first.")
+                .font(.callout).foregroundStyle(.secondary)
             if model.settings.rules.isEmpty {
-                ContentUnavailableView("No Rules", systemImage: "arrow.triangle.branch",
-                    description: Text("Add a rule here, or choose “Always use” when opening a link."))
+                ContentUnavailableView("Choose where links open", systemImage: "arrow.triangle.branch",
+                    description: Text("Add a rule for a website or app, or remember a choice in the picker."))
             } else {
                 List {
-                    ForEach($model.settings.rules) { $rule in
-                        RuleRow(rule: $rule, model: model) {
-                            let id = rule.id
-                            model.settings.rules.removeAll { $0.id == id }
-                        }
-                    }
-                    .onMove { model.settings.rules.move(fromOffsets: $0, toOffset: $1) }
+                    ForEach(Array(model.settings.rules.enumerated()), id: \.element.id) { index, rule in
+                        RuleSummary(rule: rule, priority: index + 1, model: model,
+                                    edit: { editing = rule }, delete: { deleting = rule })
+                    }.onMove { model.settings.rules.move(fromOffsets: $0, toOffset: $1) }
                 }.listStyle(.inset)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator, lineWidth: 0.5))
             }
-            Divider()
-            Text("Test a link").font(.headline)
-            TextField("https://example.com/page", text: $testURL).textFieldStyle(.roundedBorder)
-                .accessibilityLabel("Link to test")
-            HStack {
-                Text("From app (optional)").font(.caption)
-                SourceAppPicker(selection: $testSource)
+            VStack(alignment: .leading, spacing: 10) {
+                Label("Test a link", systemImage: "arrow.triangle.branch").font(.headline)
+                HStack {
+                    TextField("https://example.com/page", text: $testURL).textFieldStyle(.roundedBorder)
+                        .accessibilityLabel("Link to test")
+                    SourceAppPicker(selection: $testSource, placeholder: "Any source app").frame(width: 210)
+                }
+                Text(preview).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+            }.padding(14).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+        }
+        .padding(18)
+        .sheet(item: $editing) { draft in
+            RuleEditor(model: model, rule: draft)
+        }
+        .alert("Delete this rule?", isPresented: Binding(get: { deleting != nil },
+            set: { if !$0 { deleting = nil } }), presenting: deleting) { rule in
+                Button("Cancel", role: .cancel) {}
+                Button("Delete", role: .destructive) { model.settings.rules.removeAll { $0.id == rule.id } }
+            } message: { rule in
+                Text("Remove the rule for “\(rule.pattern)”? Other rules will keep their order.")
             }
-            Text(preview).font(.callout).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
-        }.padding(16)
     }
 
     private var preview: String {
@@ -64,99 +78,96 @@ struct RulesTab: View {
         if !warnings.isEmpty { return "Relay will ask first: this link has a warning." }
         let result = LinkRouter.route(host: url.host, sourceAppID: testSource, settings: model.settings,
             temporaryDefaultID: model.activeTempBrowserID, isPaused: model.isPaused, installed: model.installedIDs)
-        let reason = model.isPaused ? "Paused: " : model.tempBrowserID != nil ? "Temporary default: " : ""
+        let reason: String
+        if model.isPaused { reason = "Paused · " }
+        else if model.activeTempBrowserID != nil { reason = "Temporary default · " }
+        else if let match = LinkRouter.matchingRule(host: url.host, sourceAppID: testSource,
+                        settings: model.settings, installed: model.installedIDs),
+                let index = model.settings.rules.firstIndex(where: { $0.id == match.id }) {
+            reason = "Rule \(index + 1) · "
+        } else { reason = "" }
         switch result {
         case .showPicker: return "No matching rule. Relay will show the browser picker."
         case .open(let id): return reason + "Opens in " + (model.registry.browser(withID: id)?.name ?? id) + "."
-        case .openChromeIncognito: return "Opens in Chrome Incognito."
+        case .openChromeIncognito: return reason + "Opens in Chrome Incognito."
         case .openChromeProfile(let directory):
             guard let profile = model.registry.chromeProfiles.first(where: { $0.directory == directory }) else {
-                return "Saved profile unavailable. Relay will show the browser picker."
+                return reason + "Saved profile unavailable. Relay will show the browser picker."
             }
-            return "Opens in Chrome profile “\(profile.name)”."
+            return reason + "Opens in Chrome profile “\(profile.name)”."
         }
     }
 }
 
-private struct RuleRow: View {
-    @Binding var rule: Rule
+private struct RuleSummary: View {
+    let rule: Rule
+    let priority: Int
     @ObservedObject var model: AppModel
-    let onDelete: () -> Void
+    let edit: () -> Void
+    let delete: () -> Void
+
+    private func move(by offset: Int) {
+        guard let index = model.settings.rules.firstIndex(where: { $0.id == rule.id }),
+              model.settings.rules.indices.contains(index + offset) else { return }
+        model.settings.rules.swapAt(index, index + offset)
+    }
+
+    private var pattern: String {
+        guard rule.hasValidPattern else { return "Incomplete rule" }
+        if rule.kind == .sourceApp, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: rule.pattern) {
+            return url.deletingPathExtension().lastPathComponent
+        }
+        return rule.pattern
+    }
+
+    private var target: String {
+        guard let browser = model.registry.browser(withID: rule.browserID) else { return "Browser unavailable" }
+        if browser.bundleID == BrowserRegistry.chromeBundleID {
+            if rule.incognito == true { return "Incognito" }
+            if let directory = rule.profileDirectory {
+                return model.registry.chromeProfiles.first { $0.directory == directory }?.name ?? "Profile unavailable"
+            }
+        }
+        return browser.name
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Picker("Match type", selection: $rule.kind) {
-                    ForEach(Rule.Kind.allCases, id: \.self) { Text($0.label).tag($0) }
-                }.labelsHidden().frame(width: 165)
-                    .onChange(of: rule.kind) { old, new in
-                        if (old == .sourceApp) != (new == .sourceApp) { rule.pattern = "" }
-                    }
-                if rule.kind == .sourceApp {
-                    SourceAppPicker(selection: $rule.pattern)
-                } else {
-                    TextField("example.com", text: $rule.pattern).textFieldStyle(.roundedBorder)
-                        .accessibilityLabel("Domain pattern")
+        HStack(spacing: 12) {
+            Text("\(priority)").accessibilityLabel("Priority \(priority)")
+                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                .frame(width: 24, height: 24).background(.quaternary, in: Circle())
+            VStack(alignment: .leading, spacing: 3) {
+                Text(pattern).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
+                Text(rule.kind.label).font(.caption).foregroundStyle(.secondary)
+            }.frame(maxWidth: .infinity, alignment: .leading).help(rule.pattern)
+            Image(systemName: "arrow.right").foregroundStyle(.secondary).accessibilityHidden(true)
+            HStack(spacing: 7) {
+                if let browser = model.registry.browser(withID: rule.browserID) {
+                    Image(nsImage: model.registry.icon(for: browser)).resizable().frame(width: 23, height: 23)
                 }
-                Image(systemName: "arrow.right").foregroundStyle(.secondary)
-                Picker("Open in browser", selection: $rule.browserID) {
-                    if !model.registry.browsers.contains(where: { $0.bundleID == rule.browserID }) {
-                        Text("Not installed (\(rule.browserID))").tag(rule.browserID)
-                    }
-                    ForEach(model.registry.browsers) { Text($0.name).tag($0.bundleID) }
-                }.labelsHidden().frame(width: 150)
-                    .onChange(of: rule.browserID) { _, _ in rule.profileDirectory = nil; rule.incognito = nil }
-                Button(role: .destructive, action: onDelete) { Image(systemName: "trash") }
-                    .buttonStyle(.borderless).help("Delete rule").accessibilityLabel("Delete rule")
-            }
-            if rule.browserID == BrowserRegistry.chromeBundleID {
-                Picker("Chrome destination", selection: destination) {
-                    Text("Default profile").tag("default")
-                    Text("Incognito").tag("private")
-                    if let directory = rule.profileDirectory,
-                       !model.registry.chromeProfiles.contains(where: { $0.directory == directory }) {
-                        Text("Unavailable profile: \(directory)").tag("profile:" + directory)
-                    }
-                    ForEach(model.registry.chromeProfiles, id: \.directory) {
-                        Text($0.name).tag("profile:" + $0.directory)
-                    }
-                }.frame(maxWidth: 400)
-            }
-            if let note {
-                Label(note, systemImage: "info.circle").font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }.padding(.vertical, 6)
-    }
-
-    private var destination: Binding<String> {
-        Binding(get: {
-            if rule.incognito == true { return "private" }
-            return rule.profileDirectory.map { "profile:" + $0 } ?? "default"
-        }, set: { value in
-            rule.incognito = value == "private" ? true : nil
-            rule.profileDirectory = value.hasPrefix("profile:") ? String(value.dropFirst(8)) : nil
-        })
-    }
-
-    private var note: String? {
-        if rule.pattern.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Choose an app or enter a domain to activate this rule." }
-        if rule.kind == .domainExact || rule.kind == .domainAndSubdomains,
-           LinkRouter.normalizedDomain(rule.pattern) == nil { return "Use a domain only, without a scheme, path, port, or wildcard." }
-        if !model.registry.browsers.contains(where: { $0.bundleID == rule.browserID }) { return "This rule is skipped until its browser is installed." }
-        if let index = model.settings.rules.firstIndex(where: { $0.id == rule.id }),
-           model.settings.rules.prefix(index).contains(where: {
-               model.installedIDs.contains($0.browserID) &&
-               LinkRouter.matches($0, host: rule.kind == .sourceApp ? nil : rule.pattern,
-                                  sourceAppID: rule.kind == .sourceApp ? rule.pattern : nil)
-           }) { return "An earlier rule also matches this example. Check the order with Test a link." }
-        if rule.kind == .domainContains { return "Substring matching also includes unrelated domains containing this text. Exact domain is safer." }
-        return nil
+                Text(target).lineLimit(1).help(target)
+            }.frame(width: 162, alignment: .leading)
+            Button("Move up", systemImage: "chevron.up") {
+                move(by: -1)
+            }.labelStyle(.iconOnly).buttonStyle(.borderless).disabled(priority == 1).help("Move up")
+            Button("Move down", systemImage: "chevron.down") {
+                move(by: 1)
+            }.labelStyle(.iconOnly).buttonStyle(.borderless).disabled(priority == model.settings.rules.count).help("Move down")
+            Button("Edit", action: edit).buttonStyle(.bordered).controlSize(.small)
+            Button("Delete rule", systemImage: "trash", role: .destructive, action: delete)
+                .labelStyle(.iconOnly).buttonStyle(.borderless).help("Delete rule")
+        }
+        .padding(.vertical, 6)
+        .contextMenu {
+            Button("Edit Rule…", action: edit)
+            Button("Delete Rule…", role: .destructive, action: delete)
+        }
     }
 }
 
-private struct SourceAppPicker: View {
+struct SourceAppPicker: View {
     @Binding var selection: String
+    var placeholder = "Choose app…"
     private var runningApps: [NSRunningApplication] {
         var seen = Set<String>()
         return NSWorkspace.shared.runningApplications.filter {
@@ -166,7 +177,7 @@ private struct SourceAppPicker: View {
     var body: some View {
         HStack(spacing: 5) {
             Picker("Source app", selection: $selection) {
-                Text("Choose app…").tag("")
+                Text(placeholder).tag("")
                 if !selection.isEmpty, !runningApps.contains(where: { $0.bundleIdentifier == selection }) {
                     Text(NSWorkspace.shared.urlForApplication(withBundleIdentifier: selection)?.deletingPathExtension().lastPathComponent ?? selection).tag(selection)
                 }

@@ -22,15 +22,35 @@ public final class SettingsStore {
         guard !isReadOnly else { return false }
         settings = new
         do {
-            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(),
+                withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            try encoder.encode(settings).write(to: fileURL, options: .atomic)
+            try savePrivately(encoder.encode(settings))
             lastError = nil
             return true
         } catch {
             lastError = "Your changes could not be saved. \(error.localizedDescription)"
             return false
+        }
+    }
+
+    // Create the replacement owner-only before writing any rule data. Renaming
+    // within the same directory also keeps the prior file intact on failure.
+    private func savePrivately(_ data: Data) throws {
+        var path = Array((fileURL.path + ".XXXXXX").utf8CString)
+        let descriptor = mkstemp(&path)
+        guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        do {
+            try file.write(contentsOf: data)
+            try file.close()
+            guard rename(path, fileURL.path) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+        } catch {
+            unlink(path)
+            throw error
         }
     }
 
